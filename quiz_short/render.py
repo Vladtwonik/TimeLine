@@ -169,18 +169,7 @@ def make_qmarks():
     return lay
 
 def make_header():
-    txt = "МОЗГО-ТЕСТ"
-    bb = F_HEAD.getbbox(txt, stroke_width=10)
-    w, h = bb[2] - bb[0] + 20, bb[3] - bb[1] + 30
-    lay = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
-    d.text((10 - bb[0], 18 - bb[1]), txt, font=F_HEAD, fill=(40, 10, 50, 255), stroke_width=10, stroke_fill=(40, 10, 50, 255))
-    mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).text((10 - bb[0], 10 - bb[1]), txt, font=F_HEAD, fill=255)
-    gr = Image.new("RGBA", (w, h))
-    for y in range(h):
-        ImageDraw.Draw(gr).line((0, y, w, y), fill=lerp((255, 240, 120), (255, 150, 20), y / h) + (255,))
-    lay.paste(gr, (0, 0), mask)
-    return lay
+    return make_glossy("МОЗГО-ТЕСТ", F_HEAD, (255, 196, 40), depth=14, stroke=10)[0]
 
 def rrect(d, box, r, **kw): d.rounded_rectangle(box, r, **kw)
 
@@ -234,7 +223,7 @@ def make_bubble():
         x = 110 + i * 70; d.ellipse((x - 24, 106, x + 24, 154), fill=(255, 255, 255))
     return b
 
-BG = make_bg(); QM = make_qmarks(); HEAD = make_header()
+BG = make_bg(); QM = make_qmarks()
 CARD1, ODD1 = make_grid_card("Ш", "Щ", 6, 6, (3, 4))
 CARD2, ODD2 = make_grid_card("96", "69", 6, 5, (1, 1))
 PLATE = make_plate("74"); BUBBLE = make_bubble()
@@ -334,16 +323,65 @@ for li, (st, dur) in enumerate(zip(voice_starts, vdur)):
         d_ = (dur - 0.2) * wt / tot
         SUBS.append(dict(line=li, i=wi, w=w, s=acc, e=acc + d_)); acc += d_
 
+def _shade(c, k):  # k>0 светлее, k<0 темнее
+    return tuple(int(v + (255 - v) * k) if k > 0 else int(v * (1 + k)) for v in c[:3])
+
+def make_glossy(text, fnt, col, depth=12, stroke=9, outline=(28, 6, 40)):
+    """Объёмный глянцевый текст: выдавливание + обводка + градиент + блик + фаска."""
+    bb = fnt.getbbox(text)
+    pad = stroke + 14
+    w, h = bb[2] - bb[0] + pad * 2, bb[3] - bb[1] + pad * 2 + depth
+    ox, oy = pad - bb[0], pad - bb[1]
+    face = Image.new("L", (w, h), 0); ImageDraw.Draw(face).text((ox, oy), text, font=fnt, fill=255)
+    lay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    # тень
+    sh = Image.new("L", (w, h), 0); dsh = ImageDraw.Draw(sh)
+    dsh.text((ox, oy + depth + 6), text, font=fnt, fill=150, stroke_width=stroke, stroke_fill=150)
+    lay.paste((15, 0, 25, 255), (0, 0), sh.filter(ImageFilter.GaussianBlur(7)))
+    d = ImageDraw.Draw(lay)
+    for k in range(depth + 1):  # обводка всего объёма
+        d.text((ox, oy + k), text, font=fnt, fill=outline, stroke_width=stroke, stroke_fill=outline)
+    side = _shade(col, -0.5)
+    for k in range(depth, 0, -1):  # боковина
+        d.text((ox, oy + k), text, font=fnt, fill=_shade(side, -0.25 * k / depth))
+    # лицевая сторона: вертикальный градиент
+    gy = np.linspace(0, 1, h)[:, None]
+    c_top, c_mid, c_bot = np.array(_shade(col, 0.45)), np.array(col[:3]), np.array(_shade(col, -0.18))
+    t0, t1 = oy / h, (oy + (bb[3] - bb[1])) / h
+    u = np.clip((gy - t0) / max(t1 - t0, 1e-3), 0, 1)
+    grad = np.where(u < 0.5, c_top + (c_mid - c_top) * (u / 0.5), c_mid + (c_bot - c_mid) * ((u - 0.5) / 0.5))
+    gimg = Image.fromarray(np.broadcast_to(grad.reshape(h, 1, 3), (h, w, 3)).astype(np.uint8)).convert("RGBA")
+    lay.paste(gimg, (0, 0), face)
+    # стеклянный блик на верхней половине
+    fa = np.array(face, np.float32) / 255
+    gl = np.clip(1 - (u.squeeze() - 0.0) / 0.46, 0, 1) ** 0.6 * (u.squeeze() < 0.46)
+    gloss = (fa * gl[:, None] * 120).astype(np.uint8)
+    lay.alpha_composite(Image.merge("RGBA", [Image.new("L", (w, h), 255)] * 3 + [Image.fromarray(gloss)]))
+    # фаска: светлая кромка по верхним краям
+    shifted = Image.new("L", (w, h), 0); shifted.paste(face, (0, 4))
+    edge = np.clip(fa - np.array(shifted, np.float32) / 255, 0, 1)
+    lay.alpha_composite(Image.merge("RGBA", [Image.new("L", (w, h), 255)] * 3 + [Image.fromarray((edge * 210).astype(np.uint8))]))
+    return lay, fa
+
 _WCACHE = {}
 def word_layer(w, col):
     key = (w, col)
     if key not in _WCACHE:
-        bb = F_SUB.getbbox(w, stroke_width=10)
-        lay = Image.new("RGBA", (bb[2] - bb[0] + 40, bb[3] - bb[1] + 50), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
-        d.text((20 - bb[0], 28 - bb[1]), w, font=F_SUB, fill=(25, 5, 35), stroke_width=10, stroke_fill=(25, 5, 35))
-        d.text((20 - bb[0], 20 - bb[1]), w, font=F_SUB, fill=col, stroke_width=9, stroke_fill=(25, 5, 35))
-        _WCACHE[key] = lay
+        lay, fa = make_glossy(w, F_SUB, col)
+        yy, xx = np.mgrid[0:lay.height, 0:lay.width]
+        _WCACHE[key] = (lay, fa, xx + 0.6 * yy)
     return _WCACHE[key]
+
+def with_shine(entry, t, phase):
+    """Бегущий блик по слову раз в ~1.4 c."""
+    lay, fa, diag = entry
+    p = ((t + phase) % 1.4) / 0.55
+    if p > 1: return lay
+    pos = -150 + p * (diag.max() + 300)
+    a = np.exp(-((diag - pos) / 28) ** 2) * fa * 235
+    out = lay.copy()
+    out.alpha_composite(Image.merge("RGBA", [Image.new("L", lay.size, 255)] * 3 + [Image.fromarray(a.astype(np.uint8))]))
+    return out
 
 def draw_subs(img, t):
     cur = None
@@ -362,15 +400,16 @@ def draw_subs(img, t):
         col = HL[(cur["line"] + s["i"]) % len(HL)] if active else (255, 255, 255)
         pk = ease_back((t - s["s"]) / 0.16) if active else 1.0
         sc = k * ((1.0 + 0.16 * pk) if active else 0.95)
-        lays.append((word_layer(s["w"], col), sc, s["i"]))
-    total = sum(l.width * sc - 40 * sc for l, sc, _ in lays) + gap * (len(lays) - 1)
+        ent = word_layer(s["w"], col)
+        lays.append((with_shine(ent, t, s["i"] * 0.25 + cur["line"] * 0.5), sc, s["i"]))
+    total = sum(l.width * sc - 46 * sc for l, sc, _ in lays) + gap * (len(lays) - 1)
     fit = min(1.0, (W - 140) / max(total, 1))
     lays = [(l, sc * fit, wi) for l, sc, wi in lays]
     total = total * fit
     sway = math.sin(t * 2.3) * 14
     x = W / 2 - total / 2 + sway; y = 1170
     for lay, sc, wi in lays:
-        ww = (lay.width - 40) * sc
+        ww = (lay.width - 46) * sc
         ang = math.sin(t * 3.4 + wi * 1.9) * 7          # качание из стороны в сторону
         dy = math.sin(t * 5.2 + wi * 1.3) * 12          # подпрыгивание
         L = lay.resize((max(1, int(lay.width * sc)), max(1, int(lay.height * sc))), Image.BICUBIC)
@@ -382,6 +421,8 @@ def blink_at(t):
     for b in (1.3, 4.1, 7.6, 10.2, 13.9, 17.4):
         if b <= t < b + 0.14: return 1 - abs((t - b) / 0.07 - 1)
     return 0.0
+
+HEAD = make_header()
 
 # ---------- рендер ----------
 ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
