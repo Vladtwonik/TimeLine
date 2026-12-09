@@ -6,6 +6,9 @@ TTS_DIR:    l0.wav .. l4.wav (piper, 22050 Hz) — тексты в LINES ниж�
 """
 import sys, math, random, wave, subprocess
 import numpy as np
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import art
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ASSETS, TTS, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -19,7 +22,6 @@ LINES = [
     "Невозможный уровень! Какую цифру ты видишь?",
     "Пиши ответ в комментариях!",
 ]
-LEVELS = [("1. ЛЁГКИЙ", (90, 230, 110)), ("2. СЛОЖНЫЙ", (255, 70, 80)), ("3. НЕВОЗМОЖНО", (255, 255, 255))]
 HL = [(120, 255, 120), (255, 225, 60), (90, 220, 255), (255, 120, 200)]  # цвета подсветки слов
 
 
@@ -229,41 +231,6 @@ CARD2, ODD2 = make_grid_card("96", "69", 6, 5, (1, 1))
 PLATE = make_plate("74"); BUBBLE = make_bubble()
 TASK_CY = 640
 
-# ---------- маскот: мозг (оригинальный персонаж) ----------
-BRAIN = [(0, 0, 150, 110), (-95, -40, 80, 75), (95, -40, 80, 75), (-40, -80, 85, 70), (45, -85, 85, 70),
-         (-120, 30, 60, 60), (120, 30, 60, 60), (0, 60, 120, 60)]
-
-def draw_mascot(img, cx, cy, mouth, blink, t):
-    d = ImageDraw.Draw(img)
-    O = (60, 12, 50); P = (255, 140, 180); P2 = (225, 95, 145)
-    d.ellipse((cx - 150, cy + 300, cx + 150, cy + 335), fill=(40, 5, 40, 90))
-    sw = math.sin(t * 6) * 4
-    for sx in (-1, 1):  # ноги
-        d.line((cx + sx * 50, cy + 120, cx + sx * 60, cy + 290), fill=O, width=18)
-        d.ellipse((cx + sx * 60 - 42 + sx * 12, cy + 278, cx + sx * 60 + 42 + sx * 12, cy + 318), fill=(255, 220, 60), outline=O, width=6)
-    for sx in (-1, 1):  # руки
-        ang = 0.6 + 0.25 * math.sin(t * 5 + sx)
-        x2 = cx + sx * (190 + 50 * math.cos(ang)); y2 = cy + 40 + 80 * math.sin(ang) + sw
-        d.line((cx + sx * 150, cy + 20, x2, y2), fill=O, width=16)
-        d.ellipse((x2 - 22, y2 - 22, x2 + 22, y2 + 22), fill=P, outline=O, width=6)
-    for (x, y, rx, ry) in BRAIN:
-        d.ellipse((cx + x - rx - 9, cy + y - ry - 9, cx + x + rx + 9, cy + y + ry + 9), fill=O)
-    for (x, y, rx, ry) in BRAIN:
-        d.ellipse((cx + x - rx, cy + y - ry, cx + x + rx, cy + y + ry), fill=P)
-    for (x, y, a0, a1) in [(-90, -60, 200, 320), (60, -95, 190, 300), (-20, -40, 20, 160), (110, -10, 200, 330), (-130, 10, 250, 360)]:
-        d.arc((cx + x - 45, cy + y - 30, cx + x + 45, cy + y + 30), a0, a1, fill=P2, width=7)
-    ey = cy - 5
-    for sx in (-1, 1):
-        ex = cx + sx * 55; h = 46 * (1 - blink) + 4
-        d.ellipse((ex - 38, ey - h, ex + 38, ey + h), fill=(255, 255, 255), outline=O, width=6)
-        if blink < 0.7:
-            d.ellipse((ex - 16 + sx * 4, ey - 14, ex + 16 + sx * 4, ey + 18), fill=(20, 10, 30))
-            d.ellipse((ex - 6 + sx * 4, ey - 10, ex + 4 + sx * 4, ey), fill=(255, 255, 255))
-    mh = 8 + 46 * mouth
-    d.rounded_rectangle((cx - 40, cy + 62 - mh / 2, cx + 40, cy + 62 + mh / 2), int(min(mh / 2, 30)), fill=(120, 15, 45), outline=O, width=6)
-    if mouth > 0.35:
-        d.ellipse((cx - 22, cy + 62 + mh / 2 - 22, cx + 22, cy + 62 + mh / 2 - 4), fill=(255, 100, 120))
-
 # ---------- элементы ----------
 def ease_back(x):
     x = min(max(x, 0), 1); c1 = 1.70158; c3 = c1 + 1
@@ -277,23 +244,27 @@ def paste_center(img, lay, cx, cy, s=1.0, alpha=1.0):
         lay = lay.copy(); lay.putalpha(lay.getchannel("A").point(lambda v: int(v * alpha)))
     img.alpha_composite(lay, (int(cx - lay.width / 2), int(cy - lay.height / 2)))
 
-def draw_ladder(img, cur, t_in, done):
-    d = ImageDraw.Draw(img)
-    for i, (name, col) in enumerate(LEVELS):
-        k = ease_back((t_in - i * 0.12) / 0.35)
+LV2LAD = [0, 2, 3]  # уровень задания -> строка лестницы
+
+def draw_ladder(img, cur, t_in, done, t):
+    for i in range(4):
+        k = ease_back((t_in - i * 0.1) / 0.4)
         if k <= 0: continue
-        y = TASK_CY - 170 + i * 150
-        x = W / 2 + (1 - k) * 300
-        if i == cur:
-            bb = F_LAD.getbbox(name, anchor="mm")
-            rrect(d, (x + bb[0] - 34, y + bb[1] - 22, x + bb[2] + 34, y + bb[3] + 22), 26, fill=(30, 5, 40, 230), outline=col, width=8)
-            d.text((x, y), name, font=F_LAD, fill=col, anchor="mm", stroke_width=4, stroke_fill=(30, 5, 40))
-        else:
-            c = col + (110,) if i not in done else (200, 180, 210, 120)
-            d.text((x, y), name, font=F_LAD, fill=c, anchor="mm", stroke_width=3, stroke_fill=(30, 5, 40, 120))
-            if i in done:
-                bb = F_LAD.getbbox(name, anchor="mm")
-                d.line((x + bb[0] - 10, y + 4, x + bb[2] + 10, y + 4), fill=(255, 255, 255, 200), width=7)
+        y = TASK_CY - 250 + i * 168
+        x = W / 2 + (1 - k) * 700
+        lay = GREYB[i] if i in done else BADGES[i]
+        s_ = 1.12 * (1.07 + 0.03 * math.sin(t * 9) if i == cur else (0.9 if cur >= 0 else 0.95))
+        if i == 3 and i not in done:  # демонический уровень: пульсирующая красная аура + тряска
+            jx = jy = 0
+            if i == cur:
+                jx, jy = random.uniform(-5, 5), random.uniform(-4, 4)
+            paste_center(img, AURA, x + jx, y + jy, s_ * 1.04, 0.45 + 0.4 * (0.5 + 0.5 * math.sin(t * 7)))
+            x += jx; y += jy
+        paste_center(img, lay, x, y, s_, 1.0 if (cur < 0 or i <= cur or i in done) else 0.8)
+        if i in done:
+            d = ImageDraw.Draw(img)
+            d.line((x - 260, y + 4, x + 325, y - 4), fill=(30, 5, 40), width=18)
+            d.line((x - 260, y + 4, x + 325, y - 4), fill=(255, 255, 255), width=9)
 
 def draw_timer(img, frac_left):
     d = ImageDraw.Draw(img)
@@ -425,11 +396,25 @@ def draw_subs(img, t):
         x += ww + gap
 
 def blink_at(t):
-    for b in (1.3, 4.1, 7.6, 10.2, 13.9, 17.4):
-        if b <= t < b + 0.14: return 1 - abs((t - b) / 0.07 - 1)
+    for b in (1.3, 4.1, 7.6, 10.2, 13.9, 17.4, 20.3):
+        if b <= t < b + 0.16: return 1.0
     return 0.0
 
 HEAD = make_header()
+F_BADGE = font("Montserrat.ttf", 62, 900)
+BADGES = [art.make_badge(i, make_glossy, F_BADGE) for i in range(4)]
+GREYB = [art.grey(b) for b in BADGES]
+AURA = art.red_aura(BADGES[3])
+MASCOT = art.Mascot()
+
+def draw_mascot(img, mouth, blink, t):
+    lay = MASCOT.frame(mouth, blink)
+    sq = 0.025 * math.sin(t * 2 * math.pi * 1.1) + 0.05 * mouth
+    sy, sx = 0.96 * (1 + sq), 0.96 * (1 - sq * 0.6)
+    L = lay.resize((int(lay.width * sx), int(lay.height * sy)), Image.BILINEAR)
+    L = L.rotate(math.sin(t * 1.7) * 3.5, resample=Image.BICUBIC, center=(L.width / 2, L.height * 0.9))
+    foot = 1845
+    img.alpha_composite(L, (int(W / 2 - L.width / 2), int(foot - L.height * (575 / 660))))
 
 # ---------- рендер ----------
 ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
@@ -445,17 +430,19 @@ for fi in range(NF):
     paste_center(img, HEAD, W / 2, 120, hs)
     d = ImageDraw.Draw(img)
     lvl_now = sum(1 for l in lv if t >= l["start"])
-    for i in range(3):
-        col = LEVELS[i][1] if i < lvl_now else (255, 255, 255, 70)
-        d.rounded_rectangle((W / 2 - 150 + i * 105, 212, W / 2 - 150 + i * 105 + 85, 224), 6, fill=col)
+    lad_now = LV2LAD[lvl_now - 1] + 1 if lvl_now else 0
+    for i in range(4):
+        col = art.LADDER[i][1] if i < lad_now else (255, 255, 255, 70)
+        if i == 3 and i < lad_now: col = (255, 60, 40)
+        d.rounded_rectangle((W / 2 - 170 + i * 88, 212, W / 2 - 170 + i * 88 + 70, 224), 6, fill=col)
     # центр
     if t < lv[0]["start"]:
-        draw_ladder(img, -1, t - 0.25, set())
+        draw_ladder(img, -1, t - 0.25, set(), t)
     for i, l in enumerate(lv):
         nxt = lv[i + 1]["start"] if i < 2 else ev["v4"]
         if not (l["start"] <= t < nxt): continue
         if t < l["card"]:
-            draw_ladder(img, i, 1.0, set(range(i)))
+            draw_ladder(img, LV2LAD[i], 1.0, set(range(LV2LAD[i])), t)
         else:
             k = ease_back((t - l["card"]) / 0.32)
             lay, odd = [(CARD1, ODD1), (CARD2, ODD2), (PLATE, None)][i]
@@ -473,8 +460,7 @@ for fi in range(NF):
     draw_subs(img, t)
     m = float(env[min(int(t * SR), len(env) - 1)])
     mouth = min(1.0, m * 2.2) if m > 0.06 else 0.0
-    bob = math.sin(t * 2 * math.pi * 1.1) * 8
-    draw_mascot(img, W / 2, 1520 + bob, mouth, blink_at(t), t)
+    draw_mascot(img, mouth, blink_at(t), t)
     ff.stdin.write(img.convert("RGB").tobytes())
 ff.stdin.close(); ff.wait()
 print("done", OUT, NF, "frames")
