@@ -30,7 +30,7 @@ def font(name, size, weight=None):
     return f
 
 F_HEAD = font("RussoOne.ttf", 118)
-F_SUB = font("Montserrat.ttf", 74, 900)
+F_SUB = font("Montserrat.ttf", 84, 900)
 F_LAD = font("Montserrat.ttf", 64, 900)
 F_GRID = font("Montserrat.ttf", 70, 800)
 F_TIMER = font("Montserrat.ttf", 44, 900)
@@ -102,27 +102,39 @@ for i, l in enumerate(lv):
         put(ding, l["te"], 0.9)
 put(pop, ev["v4"], 0.8)
 
-# музыкальная подложка 128 bpm
-bpm = 128; beat = 60 / bpm
+# музыкальная подложка: весёлый детский поп, 140 bpm, C-G-Am-F
+bpm = 140; beat = 60 / bpm; e8 = beat / 2
 mus = np.zeros(n, np.float32)
-notes = [261.6, 329.6, 392.0, 523.3, 392.0, 329.6, 293.7, 392.0]
-bass = [65.4, 65.4, 87.3, 98.0]
-for b in range(int(END / beat) + 1):
-    at = b * beat; i0 = int(at * SR)
-    kt = np.arange(int(0.18 * SR)) / SR
-    kick = 0.8 * np.sin(2 * np.pi * (50 + 120 * np.exp(-30 * kt)) * kt) * np.exp(-14 * kt)
-    mus[i0:i0 + len(kick)] += kick[: max(0, n - i0)]
-    h0 = int((at + beat / 2) * SR)
-    hat = np.random.randn(int(0.04 * SR)) * np.exp(-np.arange(int(0.04 * SR)) / SR * 120) * 0.12
-    mus[h0:h0 + len(hat)] += hat[: max(0, n - h0)]
-    bs = tone(bass[(b // 4) % 4], beat * 0.9, 3, 0.35)
-    mus[i0:i0 + len(bs)] += bs[: max(0, n - i0)]
-    for half in range(2):
-        a0 = int((at + half * beat / 2) * SR)
-        pl = mixs(tone(notes[(b * 2 + half) % 8] * 2, 0.22, 14, 0.12), tone(notes[(b * 2 + half) % 8] * 4, 0.15, 20, 0.04))
-        mus[a0:a0 + len(pl)] += pl[: max(0, n - a0)]
-duck = 1 - 0.55 * np.clip(np.convolve(np.abs(vtrack) > 0.02, np.ones(SR // 5) / (SR // 5), "same"), 0, 1)
-mix = vtrack * 1.0 + sfx * 0.5 + mus * 0.22 * duck
+def add(sig, at, g=1.0):
+    i0 = int(at * SR)
+    if i0 >= n: return
+    mus[i0:i0 + len(sig)] += g * sig[: n - i0]
+def marimba(f, d=0.28):
+    tt = np.arange(int(d * SR)) / SR
+    return (np.sin(2 * np.pi * f * tt) + 0.35 * np.sin(2 * np.pi * 4 * f * tt) * np.exp(-40 * tt)) * np.exp(-11 * tt)
+kt = np.arange(int(0.2 * SR)) / SR
+KICK = np.sin(2 * np.pi * (48 + 140 * np.exp(-35 * kt)) * kt) * np.exp(-12 * kt)
+cl = np.random.randn(int(0.15 * SR)).astype(np.float32)
+CLAP = np.convolve(cl, [1, -1], "same") * np.exp(-np.arange(len(cl)) / SR * 28)
+HAT = np.convolve(np.random.randn(int(0.05 * SR)), [1, -1], "same") * np.exp(-np.arange(int(0.05 * SR)) / SR * 90)
+CH = [(261.6, 329.6, 392.0), (196.0, 246.9, 293.7), (220.0, 261.6, 329.6), (174.6, 220.0, 261.6)]
+MEL = [0, 1, 2, 1, 2, 0, 1, 2]  # индексы нот аккорда для 8-х
+PAT = [1, 0, 1, 1, 0, 1, 1, 0]
+for bar in range(int(END / (4 * beat)) + 2):
+    ch = CH[bar % 4]; t0 = bar * 4 * beat
+    for k in range(8):
+        at = t0 + k * e8
+        if k % 2 == 0: add(KICK, at, 0.9)
+        if k in (2, 6): add(CLAP, at, 0.35)
+        add(HAT, at, 0.18 if k % 2 else 0.1)
+        add(tone(ch[0] / 2 if k % 2 == 0 else ch[0], e8 * 0.9, 9, 0.38), at)  # прыгучий бас октавами
+        if PAT[(k + bar) % 8]:
+            f = ch[MEL[k]] * 2 * (2 if (bar % 2 and k == 7) else 1)
+            add(marimba(f), at, 0.22)
+    for nt in ch:  # мягкий аккорд-пэд
+        add(tone(nt, 4 * beat, 1.2, 0.05), t0)
+duck = 1 - 0.4 * np.clip(np.convolve(np.abs(vtrack) > 0.02, np.ones(SR // 5) / (SR // 5), "same"), 0, 1)
+mix = vtrack * 1.0 + sfx * 0.5 + mus * 0.34 * duck
 mix = mix[: int(END * SR)]
 mix = mix / max(1.0, np.abs(mix).max() / 0.95)
 with wave.open("/tmp/_quiz_audio.wav", "wb") as w:
@@ -322,6 +334,17 @@ for li, (st, dur) in enumerate(zip(voice_starts, vdur)):
         d_ = (dur - 0.2) * wt / tot
         SUBS.append(dict(line=li, i=wi, w=w, s=acc, e=acc + d_)); acc += d_
 
+_WCACHE = {}
+def word_layer(w, col):
+    key = (w, col)
+    if key not in _WCACHE:
+        bb = F_SUB.getbbox(w, stroke_width=10)
+        lay = Image.new("RGBA", (bb[2] - bb[0] + 40, bb[3] - bb[1] + 50), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
+        d.text((20 - bb[0], 28 - bb[1]), w, font=F_SUB, fill=(25, 5, 35), stroke_width=10, stroke_fill=(25, 5, 35))
+        d.text((20 - bb[0], 20 - bb[1]), w, font=F_SUB, fill=col, stroke_width=9, stroke_fill=(25, 5, 35))
+        _WCACHE[key] = lay
+    return _WCACHE[key]
+
 def draw_subs(img, t):
     cur = None
     for s in SUBS:
@@ -331,19 +354,29 @@ def draw_subs(img, t):
     line = [s for s in SUBS if s["line"] == cur["line"]]
     c0 = (cur["i"] // 2) * 2
     chunk = line[c0:c0 + 2]
-    k = ease_back((t - chunk[0]["s"]) / 0.18)
-    f = font("Montserrat.ttf", int(76 * (0.6 + 0.4 * k)), 900)
-    parts = [s["w"] for s in chunk]
-    widths = [f.getlength(p) for p in parts]; gap = 22
-    total = sum(widths) + gap * (len(parts) - 1)
-    x = W / 2 - total / 2; y = 1170
-    d = ImageDraw.Draw(img)
-    for s, p, wdt in zip(chunk, parts, widths):
+    k = ease_back((t - chunk[0]["s"]) / 0.22)
+    gap = 26
+    lays = []
+    for s in chunk:
         active = s is cur
         col = HL[(cur["line"] + s["i"]) % len(HL)] if active else (255, 255, 255)
-        d.text((x, y + 6), p, font=f, fill=(25, 5, 35), anchor="lm", stroke_width=10, stroke_fill=(25, 5, 35))
-        d.text((x, y), p, font=f, fill=col, anchor="lm", stroke_width=9, stroke_fill=(25, 5, 35))
-        x += wdt + gap
+        pk = ease_back((t - s["s"]) / 0.16) if active else 1.0
+        sc = k * ((1.0 + 0.16 * pk) if active else 0.95)
+        lays.append((word_layer(s["w"], col), sc, s["i"]))
+    total = sum(l.width * sc - 40 * sc for l, sc, _ in lays) + gap * (len(lays) - 1)
+    fit = min(1.0, (W - 140) / max(total, 1))
+    lays = [(l, sc * fit, wi) for l, sc, wi in lays]
+    total = total * fit
+    sway = math.sin(t * 2.3) * 14
+    x = W / 2 - total / 2 + sway; y = 1170
+    for lay, sc, wi in lays:
+        ww = (lay.width - 40) * sc
+        ang = math.sin(t * 3.4 + wi * 1.9) * 7          # качание из стороны в сторону
+        dy = math.sin(t * 5.2 + wi * 1.3) * 12          # подпрыгивание
+        L = lay.resize((max(1, int(lay.width * sc)), max(1, int(lay.height * sc))), Image.BICUBIC)
+        L = L.rotate(ang, resample=Image.BICUBIC, expand=True)
+        img.alpha_composite(L, (int(x + ww / 2 - L.width / 2), int(y + dy - L.height / 2)))
+        x += ww + gap
 
 def blink_at(t):
     for b in (1.3, 4.1, 7.6, 10.2, 13.9, 17.4):
