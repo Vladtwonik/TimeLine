@@ -15,7 +15,7 @@ random.seed(7); np.random.seed(7)
 LINES = [
     "Только три процента пройдут этот тест!",
     "Первый уровень. Найди лишнюю букву.",
-    "Сложный уровень. Найди число шестьдесят девять.",
+    "Сложный уровень. Найди число 69.",
     "Невозможный уровень! Какую цифру ты видишь?",
     "Пиши ответ в комментариях!",
 ]
@@ -46,7 +46,7 @@ voices = [load_wav(f"{TTS}/l{i}.wav") for i in range(5)]
 vdur = [len(v) / SR for v in voices]
 
 # ---------- таймлайн ----------
-TIMER, REVEAL = 2.25, 0.6
+TIMER, REVEAL = 2.0, 0.6
 ev = {}
 t = 0.15
 ev["v0"] = t; t += vdur[0] + 0.05
@@ -315,10 +315,17 @@ def draw_circle_reveal(img, cx, cy, p):
     d.arc((cx - r, cy - r, cx + r, cy + r), -90, -90 + 360 * min(p * 1.6, 1), fill=(255, 40, 60), width=11)
 
 # слова субтитров с примерными таймингами
+import json, os
+WORDS = json.load(open(f"{TTS}/words.json")) if os.path.exists(f"{TTS}/words.json") else {}
 SUBS = []
 for li, (st, dur) in enumerate(zip(voice_starts, vdur)):
     words = LINES[li].upper().replace("!", "").replace(".", "").split()
     wts = [len(w) + 2.5 for w in words]; tot = sum(wts); acc = st + 0.08
+    wj = WORDS.get(str(li))
+    if wj and len(wj) == len(words):  # точные тайминги из Whisper
+        for wi, (w, (_, ws, we)) in enumerate(zip(words, wj)):
+            SUBS.append(dict(line=li, i=wi, w=w, s=st + ws, e=st + we))
+        continue
     for wi, (w, wt) in enumerate(zip(words, wts)):
         d_ = (dur - 0.2) * wt / tot
         SUBS.append(dict(line=li, i=wi, w=w, s=acc, e=acc + d_)); acc += d_
