@@ -319,3 +319,107 @@ class Mascot:
 
     def frame(self, mouth, blink):
         return self.cache[(blink > 0.5, int(round(min(max(mouth, 0), 1) * 5)))]
+
+
+# ---------------- персонажи-лёгкие для «Сколько лет твоим лёгким» ----------------
+LUNG_KINDS = ["zombie", "granny", "dad", "teen", "baby"]
+
+
+def make_lungs(kind, size=210):
+    S = size * SS
+    k = S / 260  # единица: макет 260x260, центр (130,140)
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    P = lambda x, y: ((130 + x) * k, (140 + y) * k)
+    E = lambda x, y, rx, ry: (P(x - rx, y - ry), P(x + rx, y + ry))
+    pal = {"zombie": ((165, 175, 150), (95, 105, 90), (40, 45, 35)),
+           "granny": ((235, 190, 200), (195, 135, 155), (90, 40, 60)),
+           "dad":    ((255, 170, 180), (225, 110, 135), (110, 30, 55)),
+           "teen":   ((255, 175, 190), (240, 110, 150), (110, 25, 60)),
+           "baby":   ((255, 205, 225), (255, 125, 175), (130, 30, 80))}[kind]
+    top, bot, O = pal
+    lobes = [(-50, 20, 62, 86), (50, 20, 62, 86)]
+    # трахея
+    d.rounded_rectangle((*P(-17, -112), *P(17, -30)), int(12 * k), fill=O)
+    d.rounded_rectangle((*P(-11, -106), *P(11, -30)), int(8 * k), fill=_shade(top, 0.2))
+    for yy in range(-98, -34, 14):
+        d.line((*P(-11, yy), *P(11, yy)), fill=_shade(bot, -0.1), width=int(4 * k))
+    for (x, y, rx, ry) in lobes:
+        d.ellipse(E(x, y, rx + 8, ry + 8), fill=O)
+    m = Image.new("L", (S, S), 0); dm = ImageDraw.Draw(m)
+    for (x, y, rx, ry) in lobes:
+        dm.ellipse(E(x, y, rx, ry), fill=255)
+    _fill(img, m, top, bot, (140 - 70) / 260, (140 + 106) / 260)
+    d = ImageDraw.Draw(img)
+    # бронхи
+    for sx in (-1, 1):
+        d.line((*P(0, -32), *P(sx * 30, -8), *P(sx * 48, 30)), fill=_shade(bot, -0.12), width=int(6 * k), joint="curve")
+    # блик
+    g = Image.new("L", (S, S), 0); ImageDraw.Draw(g).ellipse(E(-62, -28, 22, 32), fill=140)
+    img.alpha_composite(Image.merge("RGBA", [Image.new("L", (S, S), 255)] * 3 + [g.filter(ImageFilter.GaussianBlur(5 * k))]))
+    d = ImageDraw.Draw(img)
+    if kind == "zombie":  # пятна и шрам
+        for (x, y, r) in [(-70, 50, 14), (60, 60, 18), (40, -10, 10)]:
+            d.ellipse(E(x, y, r, r * 0.8), fill=(70, 80, 60))
+        for i in range(4):
+            d.line((*P(-20 + i * 12, 70), *P(-14 + i * 12, 84)), fill=O, width=int(4 * k))
+    # лицо
+    ey = 28
+    dark = (40, 15, 30)
+    if kind == "zombie":
+        for sx in (-1, 1):
+            d.ellipse(E(sx * 28, ey, 15, 15), fill=(255, 240, 200))
+            d.ellipse(E(sx * 28, ey, 7, 7), fill=(220, 20, 20))
+            d.line((*P(sx * 44, ey - 22), *P(sx * 14, ey - 12)), fill=dark, width=int(6 * k))
+        d.line((*P(-24, 70), *P(24, 70)), fill=dark, width=int(6 * k))
+    elif kind == "granny":
+        for sx in (-1, 1):
+            d.arc((*P(sx * 28 - 12, ey - 6), *P(sx * 28 + 12, ey + 10)), 200, 340, fill=dark, width=int(5 * k))
+            d.ellipse(E(sx * 28, ey, 19, 19), outline=(60, 40, 30), width=int(4 * k))
+        d.line((*P(-9, ey), *P(9, ey)), fill=(60, 40, 30), width=int(4 * k))
+        d.arc((*P(-18, 52), *P(18, 74)), 20, 160, fill=dark, width=int(5 * k))
+        # платок
+        d.chord((*P(-118, -96), *P(118, 50)), 180, 360, fill=O)
+        d.chord((*P(-110, -88), *P(110, 42)), 180, 360, fill=(230, 60, 70))
+        for (x, y) in [(-70, -30), (-30, -60), (20, -62), (65, -35), (0, -20), (-90, -5), (90, -5)]:
+            d.ellipse(E(x, y, 7, 7), fill=(255, 245, 230))
+        d.polygon([P(70, -5), P(118, 30), P(90, 40)], fill=(230, 60, 70))
+    elif kind == "dad":
+        for sx in (-1, 1):
+            d.ellipse(E(sx * 28, ey, 12, 14), fill=dark)
+            d.ellipse(E(sx * 28 - 4, ey - 5, 4, 4), fill=(255, 255, 255))
+            d.chord((*P(sx * 28 - 15, ey - 17), *P(sx * 28 + 15, ey + 13)), 180, 360, fill=_shade(top, -0.05))
+        d.ellipse(E(-16, 58, 22, 10), fill=(110, 60, 30)); d.ellipse(E(16, 58, 22, 10), fill=(110, 60, 30))
+        d.arc((*P(-14, 60), *P(14, 78)), 20, 160, fill=dark, width=int(5 * k))
+    elif kind == "teen":
+        for sx in (-1, 1):
+            d.rounded_rectangle((*P(sx * 28 - 22, ey - 12), *P(sx * 28 + 22, ey + 12)), int(8 * k), fill=(25, 20, 35))
+            d.line((*P(sx * 28 - 14, ey - 6), *P(sx * 28 - 2, ey - 6)), fill=(140, 200, 255), width=int(3 * k))
+        d.line((*P(-6, ey - 4), *P(6, ey - 4)), fill=(25, 20, 35), width=int(5 * k))
+        d.chord((*P(-26, 46), *P(26, 82)), 0, 180, fill=(120, 20, 50))
+        d.rectangle((*P(-18, 64), *P(18, 70)), fill=(255, 255, 255))
+        # кепка козырьком назад
+        d.chord((*P(-82, -120), *P(82, -10)), 180, 360, fill=O)
+        d.chord((*P(-76, -114), *P(76, -16)), 180, 360, fill=(60, 120, 240))
+        d.rounded_rectangle((*P(-120, -72), *P(-60, -58)), int(6 * k), fill=O)
+        d.rounded_rectangle((*P(-116, -69), *P(-62, -61)), int(4 * k), fill=(40, 90, 200))
+    else:  # baby: блестящие глаза, корона, искры
+        for sx in (-1, 1):
+            d.ellipse(E(sx * 28, ey, 16, 19), fill=dark)
+            d.ellipse(E(sx * 28 - 5, ey - 7, 6, 7), fill=(255, 255, 255))
+            d.ellipse(E(sx * 28 + 6, ey + 7, 3, 3), fill=(255, 255, 255))
+            d.ellipse(E(sx * 56, ey + 22, 12, 7), fill=(255, 120, 150))
+        d.chord((*P(-20, 46), *P(20, 80)), 0, 180, fill=(150, 30, 60))
+        d.chord((*P(-10, 62), *P(10, 79)), 0, 180, fill=(255, 120, 140))
+        crown = [P(-46, -96), P(-46, -132), P(-24, -110), P(0, -140), P(24, -110), P(46, -132), P(46, -96)]
+        d.polygon(crown, fill=O)
+        crown2 = [P(-40, -100), P(-40, -124), P(-22, -104), P(0, -130), P(22, -104), P(40, -124), P(40, -100)]
+        d.polygon(crown2, fill=(255, 205, 40))
+        for x in (-24, 0, 24):
+            d.ellipse(E(x, -108, 5, 5), fill=(255, 80, 120))
+    out = _down(img, (size, size))
+    if kind == "baby":
+        glow = Image.new("RGBA", out.size, (255, 230, 120, 0))
+        glow.putalpha(out.getchannel("A").filter(ImageFilter.GaussianBlur(10)).point(lambda v: min(255, int(v * 1.4))))
+        glow.alpha_composite(out); out = glow
+    return out
