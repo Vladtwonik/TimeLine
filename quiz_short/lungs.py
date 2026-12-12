@@ -83,9 +83,9 @@ def ding(f0):
     for m, a in ((1, 0.45), (1.5, 0.25), (2, 0.12)):
         x = tone(f0 * m, 0.7, 5, a); out[:len(x)] += x
     return out
-put(whoosh, 0.0, 0.5)
+put(whoosh, 0.0, 0.3)
 for i in range(5):
-    put(pop, 0.5 + i * 0.12, 0.5)
+    put(pop, 0.5 + i * 0.12, 0.2)
 put(whoosh, HOLD0, 0.6)
 for s in np.arange(HOLD0 + 1, node_t[-1] + 0.5, 1.0):  # тиканье секунд
     put(tone(1500, 0.05, 60, 0.4), s, 0.7)
@@ -98,9 +98,9 @@ _mf = f"{MUSIC_DIR}/{STYLE.get('music')}.wav" if MUSIC_DIR else ""
 if _mf and os.path.exists(_mf):
     raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-stream_loop", "-1", "-i", _mf, "-t", str(n / SR), "-ar", str(SR), "-ac", "1", "-f", "f32le", "-"], capture_output=True).stdout
     m_ = np.frombuffer(raw, np.float32); mus[:len(m_)] = m_[:n]
-    mus = mus / (np.sqrt(np.mean(mus ** 2)) + 1e-6) * 0.1
+    mus = mus / (np.sqrt(np.mean(mus ** 2)) + 1e-6) * 0.075
     fo = int(0.6 * SR); e_ = int(END * SR); mus[e_ - fo:e_] *= np.linspace(1, 0, fo)
-duck = 1 - 0.4 * np.clip(np.convolve(np.abs(vtrack) > 0.02, np.ones(SR // 5) / (SR // 5), "same"), 0, 1)
+duck = 1 - 0.6 * np.clip(np.convolve(np.abs(vtrack) > 0.02, np.ones(SR // 5) / (SR // 5), "same"), 0, 1)
 mix = (vtrack + sfx * 0.5 + mus * duck)[: int(END * SR)]
 mix /= max(1.0, np.abs(mix).max() / 0.95)
 AUDIO = f"{OUT}.audio.wav"
