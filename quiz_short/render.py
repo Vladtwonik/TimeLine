@@ -8,7 +8,10 @@ import sys, math, random, wave, subprocess
 import numpy as np
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import art
+import art, styles, json as _json
+_st = os.environ.get("STYLE", "candy")
+STYLE = styles.PRESETS[_st] if _st in styles.PRESETS else _json.load(open(_st))
+MUSIC_DIR = os.environ.get("MUSIC_DIR", "")
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ASSETS, TTS, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -135,6 +138,13 @@ for bar in range(int(END / (4 * beat)) + 2):
             add(marimba(f), at, 0.22)
     for nt in ch:  # мягкий аккорд-пэд
         add(tone(nt, 4 * beat, 1.2, 0.05), t0)
+_mf = f"{MUSIC_DIR}/{STYLE.get('music')}.wav" if MUSIC_DIR else ""
+if _mf and os.path.exists(_mf):  # готовый трек вместо синтезированного
+    _raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-stream_loop", "-1", "-i", _mf, "-t", str(n / SR), "-ar", str(SR), "-ac", "1", "-f", "f32le", "-"], capture_output=True).stdout
+    _m = np.frombuffer(_raw, np.float32)
+    mus = np.zeros(n, np.float32); mus[:len(_m)] = _m[:n]
+    mus = mus / (np.sqrt(np.mean(mus ** 2)) + 1e-6) * 0.1 / 0.34  # громкость ~ как у синта
+    fo = int(0.6 * SR); e_ = int(END * SR); mus[e_ - fo:e_] *= np.linspace(1, 0, fo)
 duck = 1 - 0.4 * np.clip(np.convolve(np.abs(vtrack) > 0.02, np.ones(SR // 5) / (SR // 5), "same"), 0, 1)
 mix = vtrack * 1.0 + sfx * 0.5 + mus * 0.34 * duck
 mix = mix[: int(END * SR)]
@@ -145,30 +155,6 @@ with wave.open("/tmp/_quiz_audio.wav", "wb") as w:
 
 # ---------- графика: статика ----------
 def lerp(a, b, k): return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
-
-def make_bg():
-    g = np.zeros((H, W, 3), np.float32)
-    top, mid, bot = np.array([58, 18, 98]), np.array([140, 35, 120]), np.array([230, 80, 90])
-    for y in range(H):
-        k = y / H
-        c = top + (mid - top) * (k / 0.55) if k < 0.55 else mid + (bot - mid) * ((k - 0.55) / 0.45)
-        g[y] = c
-    bg = Image.fromarray(g.astype(np.uint8)).convert("RGBA")
-    bok = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(bok)
-    for _ in range(26):
-        x, y, r = random.randint(0, W), random.randint(300, H), random.randint(40, 120)
-        d.ellipse((x - r, y - r, x + r, y + r), fill=(255, 200, 230, random.randint(18, 45)))
-    bok = bok.filter(ImageFilter.GaussianBlur(14))
-    return Image.alpha_composite(bg, bok)
-
-def make_qmarks():
-    lay = Image.new("RGBA", (W, H * 2), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
-    for _ in range(70):
-        f = font("Montserrat.ttf", random.randint(50, 120), 900)
-        d.text((random.randint(-20, W), random.randint(0, H * 2)), "?", font=f, fill=(255, 255, 255, random.randint(14, 34)))
-    lay = lay.filter(ImageFilter.GaussianBlur(1.2))
-    lay.paste(lay.crop((0, 0, W, H)), (0, H))  # бесшовная прокрутка
-    return lay
 
 def make_header():
     return make_glossy("МОЗГО-ТЕСТ", F_HEAD, (255, 196, 40), depth=14, stroke=10)[0]
@@ -225,7 +211,7 @@ def make_bubble():
         x = 110 + i * 70; d.ellipse((x - 24, 106, x + 24, 154), fill=(255, 255, 255))
     return b
 
-BG = make_bg(); QM = make_qmarks()
+BGR = styles.Background(STYLE, f"{ASSETS}/Montserrat.ttf")
 CARD1, ODD1 = make_grid_card("Ш", "Щ", 6, 6, (3, 4))
 CARD2, ODD2 = make_grid_card("96", "69", 6, 5, (1, 1))
 PLATE = make_plate("74"); BUBBLE = make_bubble()
@@ -405,7 +391,7 @@ F_BADGE = font("Montserrat.ttf", 62, 900)
 BADGES = [art.make_badge(i, make_glossy, F_BADGE) for i in range(4)]
 GREYB = [art.grey(b) for b in BADGES]
 AURA = art.red_aura(BADGES[3])
-MASCOT = art.Mascot()
+MASCOT = art.Mascot(**STYLE.get("mascot", {}))
 
 def draw_mascot(img, mouth, blink, t):
     lay = MASCOT.frame(mouth, blink)
@@ -417,14 +403,20 @@ def draw_mascot(img, mouth, blink, t):
     img.alpha_composite(L, (int(W / 2 - L.width / 2), int(foot - L.height * (575 / 660))))
 
 # ---------- рендер ----------
-ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+PREVIEW = [float(x) for x in os.environ.get("PREVIEW", "").split(",") if x]
+if PREVIEW:
+    class _Null:
+        stdin = None
+        def wait(self): pass
+    ff = _Null()
+else:
+  ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
                        "-i", "/tmp/_quiz_audio.wav", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
                        "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-shortest", "-movflags", "+faststart", OUT], stdin=subprocess.PIPE)
-for fi in range(NF):
+_frames = [int(x * FPS) for x in PREVIEW] if PREVIEW else range(NF)
+for fi in _frames:
     t = fi / FPS
-    img = BG.copy()
-    off = int((t * 40) % H)
-    img.alpha_composite(QM.crop((0, off, W, off + H)))
+    img = BGR.frame(t)
     # шапка + прогресс-штрихи
     hs = ease_back(t / 0.4)
     paste_center(img, HEAD, W / 2, 120, hs)
@@ -461,6 +453,9 @@ for fi in range(NF):
     m = float(env[min(int(t * SR), len(env) - 1)])
     mouth = min(1.0, m * 2.2) if m > 0.06 else 0.0
     draw_mascot(img, mouth, blink_at(t), t)
+    if PREVIEW:
+        img.convert("RGB").save(f"{OUT}_{t:.1f}.png"); continue
     ff.stdin.write(img.convert("RGB").tobytes())
-ff.stdin.close(); ff.wait()
+if not PREVIEW:
+    ff.stdin.close(); ff.wait()
 print("done", OUT, NF, "frames")

@@ -182,7 +182,7 @@ def _limb(d, a, b, wdt, fill):
         _ell(d, p[0], p[1], wdt / 2, wdt / 2, fill=fill)
 
 
-def _body():
+def _body(dark=(225, 95, 150)):
     img = Image.new("RGBA", (MW * SS, MH * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     _ell(d, 0, 305, 150, 22, fill=(40, 5, 40, 80))  # тень
@@ -206,7 +206,6 @@ def _body():
         _ell(dm, x, y, rx, ry, fill=255)
     _fill(img, m, PINK_T, PINK_B, (MCY - 190) / MH, (MCY + 165) / MH)
     d = ImageDraw.Draw(img)
-    dark = (225, 95, 150)
     w7 = 7 * SS
     d.line([_P(0, -182), _P(-8, -150), _P(6, -120), _P(-4, -88)], fill=dark, width=w7, joint="curve")
     for (x, y, rx, ry, a0, a1) in [(-120, -70, 52, 34, 200, 330), (-60, -120, 40, 28, 190, 320), (60, -120, 40, 28, 220, 350),
@@ -260,14 +259,60 @@ def _mouth(img, k):
     img.alpha_composite(mo)
 
 
+TINTS = {
+    "pink": ((255, 190, 215), (245, 115, 165), (140, 40, 90), (225, 95, 150)),
+    "blue": ((190, 220, 255), (110, 160, 245), (40, 60, 140), (90, 130, 225)),
+    "mint": ((200, 250, 225), (95, 205, 160), (25, 105, 80), (70, 175, 135)),
+}
+
+
+def _acc(img, acc):
+    d = ImageDraw.Draw(img)
+    O = (40, 20, 45)
+    if acc == "glasses":
+        for sx in (-1, 1):
+            _ell(d, sx * 68, 38, 62, 62, outline=O, width=12 * SS)
+            g = Image.new("L", img.size, 0); _ell(ImageDraw.Draw(g), sx * 68 - 20, 10, 18, 10, fill=120)
+            img.alpha_composite(Image.merge("RGBA", [Image.new("L", img.size, 255)] * 3 + [g]))
+        d.arc(((MCX - 16) * SS, (MCY + 20) * SS, (MCX + 16) * SS, (MCY + 44) * SS), 200, 340, fill=O, width=10 * SS)
+    elif acc == "cap":
+        box = ((MCX - 150) * SS, (MCY - 245) * SS, (MCX + 150) * SS, (MCY - 55) * SS)
+        d.chord((box[0] - 9 * SS, box[1] - 9 * SS, box[2] + 9 * SS, box[3] + 9 * SS), 180, 360, fill=O)
+        d.chord(box, 180, 360, fill=(235, 60, 70))
+        _ell(d, 0, -235, 16, 10, fill=(255, 220, 60))
+        d.rounded_rectangle((*_P(40, -165), *_P(255, -132)), 16 * SS, fill=O)
+        d.rounded_rectangle((*_P(48, -159), *_P(247, -138)), 11 * SS, fill=(200, 40, 55))
+        g = Image.new("L", img.size, 0); _ell(ImageDraw.Draw(g), -60, -205, 40, 16, fill=110)
+        img.alpha_composite(Image.merge("RGBA", [Image.new("L", img.size, 255)] * 3 + [g.filter(ImageFilter.GaussianBlur(4 * SS))]))
+    elif acc == "bow":
+        cx, cy = 115, -165
+        for sx in (-1, 1):
+            tri = [_P(cx, cy), _P(cx + sx * 85, cy - 55), _P(cx + sx * 85, cy + 55)]
+            d.polygon([_P(cx, cy), _P(cx + sx * 95, cy - 63), _P(cx + sx * 95, cy + 63)], fill=O)
+            d.polygon(tri, fill=(255, 80, 140))
+        _ell(d, cx, cy, 30, 30, fill=O); _ell(d, cx, cy, 22, 22, fill=(255, 120, 170))
+    elif acc == "headphones":
+        d.arc(((MCX - 215) * SS, (MCY - 250) * SS, (MCX + 215) * SS, (MCY + 150) * SS), 190, 350, fill=O, width=30 * SS)
+        d.arc(((MCX - 207) * SS, (MCY - 242) * SS, (MCX + 207) * SS, (MCY + 142) * SS), 192, 348, fill=(90, 90, 110), width=16 * SS)
+        for sx in (-1, 1):
+            d.rounded_rectangle((*_P(sx * 215 - 34, -40), *_P(sx * 215 + 34, 70)), 26 * SS, fill=O)
+            d.rounded_rectangle((*_P(sx * 215 - 26, -32), *_P(sx * 215 + 26, 62)), 20 * SS, fill=(255, 200, 40))
+
+
 class Mascot:
     """Кэш кадров: тело × (глаза открыты/закрыты) × 6 степеней открытия рта."""
 
-    def __init__(self):
-        body = _body()
+    def __init__(self, tint="pink", acc=None):
+        global PINK_T, PINK_B, LINE
+        PINK_T, PINK_B, LINE, dark = TINTS[tint]
+        body = _body(dark)
+        if acc in ("cap", "bow", "headphones"):
+            _acc(body, acc)
         self.cache = {}
         for closed in (False, True):
             base = body.copy(); _eyes(base, closed)
+            if acc == "glasses":
+                _acc(base, acc)
             for m in range(6):
                 im = base.copy(); _mouth(im, m / 5)
                 self.cache[(closed, m)] = _down(im, (MW, MH))
